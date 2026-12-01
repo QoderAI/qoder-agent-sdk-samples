@@ -8,7 +8,6 @@ import com.qoder.sdk.SessionOptions;
 import com.qoder.sdk.SessionRepository;
 import com.qoder.sdk.SessionStorage;
 import com.qoder.sdk.auth.Auth;
-import com.qoder.sdk.json.JsonValue;
 import com.qoder.sdk.message.MirrorErrorMessage;
 import com.qoder.sdk.message.ResultMessage;
 import com.qoder.sdk.message.ResultOutcome;
@@ -16,25 +15,26 @@ import com.qoder.sdk.message.SdkMessage;
 import com.qoder.sdk.model.ModelId;
 import com.qoder.sdk.model.ModelSelection;
 import com.qoder.sdk.session.InMemorySessionStore;
+import com.qoder.sdk.session.LocalSessionHistory;
 import com.qoder.sdk.session.SessionDeletionStore;
 import com.qoder.sdk.session.SessionSnapshot;
 import com.qoder.sdk.session.SessionStore;
 import redis.clients.jedis.RedisClient;
 
+import java.io.IOException;
 import java.io.PrintStream;
 import java.net.URI;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.sql.Connection;
 import java.util.Collections;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletionStage;
+import java.util.function.Function;
 
 public final class SessionHandoff {
-    // SDK 0.2.4 omits `--tools` for an empty list, which keeps the CLI default tools. A single empty
-    // name produces `--tools ""`, the same argument the TypeScript and Python SDKs send for `tools: []`.
-    static final List<String> NO_TOOLS = Collections.singletonList("");
 
     /** A failure this sample detected itself; its message contains no credentials or connection URLs. */
     static final class SampleFailure extends RuntimeException {
@@ -44,25 +44,34 @@ public final class SessionHandoff {
     }
 
     static SessionOptions options(Path workspace, SessionStore store, String resume) {
+        return options(workspace, store, resume, System.getenv("QODER_CONFIG_DIR"));
+    }
+
+    static SessionOptions options(Path workspace, SessionStore store, String resume, String configDir) {
         SessionOptions.Builder builder = SessionOptions.builder().workingDirectory(workspace)
                 .modelSelection(ModelSelection.staticModel(ModelId.of("auto")))
-                .tools(NO_TOOLS).maxTurns(1)
-                // The SDK mirrors every transcript entry of this launch into the store. With
-                // resume(), it first restores the transcript from the store, never from local history.
+                .tools(Collections.emptyList()).strictMcpConfig(true).maxTurns(1)
+                // Keep persistence enabled: external storage depends on transcript mirroring.
+                // With resume(), the SDK restores the transcript from the store, not local history.
                 .sessionStorage(SessionStorage.external(store));
+        if (configDir != null && !configDir.isEmpty()) {
+            if (!Paths.get(configDir).isAbsolute()) throw new SampleFailure("QODER_CONFIG_DIR must be an absolute path.");
+            builder.putEnvironment("QODER_CONFIG_DIR", configDir);
+        }
         if (resume != null) builder.resume(resume);
         return builder.build();
     }
 
-    /** Reads to EOF and returns the successful result. A failed mirror write fails the run. */
+    /** Returns success only after EOF, since a mirror error can arrive after the result. */
     static ResultMessage consume(MessageCursor cursor) {
         ResultMessage result = null;
         try {
             while (cursor.hasNext()) {
                 SdkMessage message = cursor.next();
                 if (message instanceof MirrorErrorMessage) {
-                    // A mirror error never fails the turn itself, so the application has to react.
-                    throw new SampleFailure("SessionStore could not persist the transcript: " + mirrorError(message));
+                    // The SDK redacts this text. It is not a stable error code.
+                    String reason = ((MirrorErrorMessage) message).error().orElse("no details");
+                    throw new SampleFailure("SessionStore could not persist the transcript: " + reason);
                 }
                 if (message instanceof ResultMessage) {
                     result = (ResultMessage) message;
@@ -78,14 +87,13 @@ public final class SessionHandoff {
         return result;
     }
 
-    // The SDK redacts this text. It is a description for people, not a stable error code.
-    static String mirrorError(SdkMessage message) {
+    static boolean deleteLocalTranscript(LocalSessionHistory history, String sessionId) throws IOException {
         try {
-            JsonValue raw = JsonValue.parse(message.rawJson().orElse("{}"));
-            JsonValue error = raw.isObject() ? raw.asObject().get("error") : null;
-            return error != null && error.isString() ? error.asString() : "no details";
-        } catch (RuntimeException malformed) {
-            return "no details";
+            history.delete(sessionId); // Only the root JSONL of the sample's closed session.
+            return true;
+        } catch (NoSuchFileException absent) {
+            // Some CLI setups may not have a local copy. This is already the desired state.
+            return false;
         }
     }
 
@@ -104,23 +112,36 @@ public final class SessionHandoff {
         }
     }
 
+    static AutoCloseable externalTranscriptCleanup(Function<String, CompletionStage<Void>> delete,
+                                                    String sessionId, PrintStream out) {
+        return () -> {
+            // Seals the session and removes its root transcript and every child transcript.
+            delete.apply(sessionId).toCompletableFuture().get();
+            out.println("[app] Deleted sample transcript from the store.");
+        };
+    }
+
     static void handoff(Path workspace, SessionDeletionStore store, String backend, PrintStream out)
             throws Exception {
         String marker = "session-storage-" + UUID.randomUUID();
         // The repository reads and deletes transcripts in the store without starting a CLI process.
         try (QoderClient application = QoderClient.builder().auth(Auth.accessTokenEnv()).build()) {
-            SessionRepository sessions = application.sessions(options(workspace, store, null));
-            String sessionId = null;
-            try {
-                out.println("[host-a] Starting a session with " + backend + " storage.");
-                ResultMessage first = runQuery(workspace, store, "Remember this exact deployment marker: "
-                        + marker + ". Reply only that it is stored.", null);
-                sessionId = first.sessionId()
-                        .orElseThrow(() -> new SampleFailure("The result did not report a session ID."));
+            SessionOptions scope = options(workspace, store, null);
+            SessionRepository sessions = application.sessions(scope);
+            out.println("[host-a] Starting a session with " + backend + " storage.");
+            ResultMessage first = runQuery(workspace, store, "Remember this exact deployment marker: "
+                    + marker + ". Reply only that it is stored.", null);
+            String sessionId = first.sessionId()
+                    .orElseThrow(() -> new SampleFailure("The result did not report a session ID."));
+            try (AutoCloseable cleanup = externalTranscriptCleanup(sessions::delete, sessionId, out)) {
                 Optional<SessionSnapshot> stored = sessions.get(sessionId).toCompletableFuture().get();
                 if (!stored.isPresent()) throw new SampleFailure("The store holds no transcript for the session.");
                 out.println("[host-a] Stored session " + sessionId + "; the store holds "
                         + stored.get().entries().size() + " transcript entries.");
+
+                boolean removed = deleteLocalTranscript(application.localHistory(scope), sessionId);
+                out.println(removed ? "[host-a] Deleted the CLI-local root transcript."
+                        : "[host-a] No CLI-local root transcript to delete.");
 
                 out.println("[host-b] Resuming from the store in a new CLI process.");
                 ResultMessage resumed = runQuery(workspace, store,
@@ -131,12 +152,6 @@ public final class SessionHandoff {
                 out.println("[host-b] Agent response: " + response);
                 requireMarker(response, marker);
                 out.println("[app] External session handoff verified.");
-            } finally {
-                if (sessionId != null) {
-                    // Seals the session and removes its root transcript and every child transcript.
-                    sessions.delete(sessionId).toCompletableFuture().get();
-                    out.println("[app] Deleted sample transcript from the store.");
-                }
             }
         }
     }

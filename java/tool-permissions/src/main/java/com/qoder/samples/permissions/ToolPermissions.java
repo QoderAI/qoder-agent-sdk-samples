@@ -22,6 +22,7 @@ import com.qoder.sdk.permission.ToolPermissionRequest;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -38,7 +39,7 @@ public final class ToolPermissions {
             return PermissionResult.deny("Only a read-only git status command is permitted.");
         }
         JsonValue command = request.toolInput().asObject().get("command");
-        if (command == null || !command.isString() || !COMMANDS.contains(command.asString().trim())) {
+        if (command == null || !command.isString() || !COMMANDS.contains(command.asString())) {
             return PermissionResult.deny("Only a read-only git status command is permitted.");
         }
         // Drop other input fields rather than allowing unreviewed execution options through.
@@ -50,6 +51,8 @@ public final class ToolPermissions {
                 .modelSelection(ModelSelection.staticModel(ModelId.of("auto")))
                 .tools(Arrays.asList("Read", "Glob", "Grep", "Bash"))
                 .allowedTools(Arrays.asList("Read", "Glob", "Grep"))
+                .strictMcpConfig(true)
+                .settingSources(Collections.emptyList())
                 .permissionMode(PermissionMode.DEFAULT)
                 .canUseTool((request, cancellation) -> {
                     callbacks.incrementAndGet();
@@ -84,7 +87,8 @@ public final class ToolPermissions {
                 while (cursor.hasNext()) {
                     SdkMessage message = cursor.next();
                     if (message instanceof AssistantMessage) {
-                        System.out.println(((AssistantMessage) message).getText());
+                        String text = ((AssistantMessage) message).getText();
+                        if (!text.isEmpty()) System.out.println(text);
                     } else if (message instanceof ResultMessage) {
                         ResultOutcome outcome = ((ResultMessage) message).outcome();
                         if (outcome != ResultOutcome.SUCCESS) {

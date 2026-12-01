@@ -1,7 +1,7 @@
 # Quickstart
 
 Run one repository-aware query and print the assistant response. This sample
-uses only the public API of Java SDK 0.2.4, resolved from Maven Central.
+uses only the public API of Java SDK 0.2.5, resolved from Maven Central.
 
 ## Run
 
@@ -22,14 +22,15 @@ mvn compile exec:java -Dexec.args='"/path/to/repository" "Describe the test stra
 With no arguments the sample inspects the current directory. The first run
 downloads the SDK's pinned CLI 1.1.80 and requires access to the Qoder download
 service. Leave `QODERCLI_PATH` unset; CLI 1.1.81 and later cannot run the independent
-SDK process required by SDK 0.2.4. See [Java runtime notes](../README.md#runtime).
+SDK process required by SDK 0.2.5. See [Java runtime notes](../README.md#runtime).
 
 ## Behavior and permissions
 
-The sample exposes and preapproves only `Read`, `Glob`, and `Grep`, selects
-`auto`, and limits execution to four turns. Choose a directory whose contents
-you are permitted to send to Qoder; read-only tools do not prevent data from
-being sent to the model. Assistant output may contain repository content.
+The sample exposes and preapproves only `Read`, `Glob`, and `Grep` and uses
+`strictMcpConfig(true)` to exclude MCP servers from local CLI configuration.
+It selects `auto` and limits execution to four turns. Choose a directory whose
+contents you are permitted to send to Qoder; read-only tools do not prevent data
+from being sent to the model. Assistant output may contain repository content.
 Never put a token in the prompt or command-line arguments.
 
 `query()` returns a handle before startup finishes. The cursor receives startup

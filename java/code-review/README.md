@@ -7,8 +7,8 @@ it with read-only repository tools.
 
 Use JDK 11 or later (17 recommended), Maven 3.6.3 or later, and
 `QODER_PERSONAL_ACCESS_TOKEN` from your environment. The standalone POM resolves
-`com.qoder.sdk:qoder-agent-sdk:0.2.4` from Maven Central and compiles for Java 8.
-Leave `QODERCLI_PATH` unset to use the SDK's verified, managed CLI 1.1.80.
+`com.qoder.sdk:qoder-agent-sdk:0.2.5` from Maven Central and compiles for Java 8.
+Leave `QODERCLI_PATH` unset to use the SDK's managed CLI 1.1.80.
 See [Java runtime notes](../README.md#runtime); CLI 1.1.81+ is incompatible
 with this SDK's separate-process mode.
 
@@ -45,7 +45,8 @@ rather than sent to the model. Empty diffs and Git failures stop before
 contacting the model; oversized diffs must be narrowed.
 
 The model sees the diff and may use `Read`, `Glob`, and `Grep` to inspect
-context. Bash and write tools are not exposed. The prompt requests concrete
+context. Bash and write tools are not exposed, and `strictMcpConfig(true)`
+excludes MCP servers from local CLI configuration. The prompt requests concrete
 findings with severity, file, location, explanation, and a fix, or an explicit
 no-findings answer. Findings are model output and still need human review.
 The model is `auto`, with a six-turn limit.

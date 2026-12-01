@@ -15,7 +15,6 @@ import com.qoder.sdk.message.AssistantMessage;
 import com.qoder.sdk.message.ResultMessage;
 import com.qoder.sdk.message.ResultOutcome;
 import com.qoder.sdk.message.SdkMessage;
-import com.qoder.sdk.model.ModelId;
 import com.qoder.sdk.model.ModelInfo;
 import com.qoder.sdk.model.ModelPolicyResult;
 import com.qoder.sdk.model.ModelSelection;
@@ -31,9 +30,12 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
 public final class ModelSelectionSample {
-    // SDK 0.2.4 omits `--tools` for an empty list, which keeps the CLI default tools. A single empty
-    // name produces `--tools ""`, the same argument the TypeScript and Python SDKs send for `tools: []`.
-    static final List<String> NO_TOOLS = Collections.singletonList("");
+    static SessionOptions.Builder textOnlyOptions() {
+        return SessionOptions.builder()
+                .tools(Collections.emptyList()) // No built-in tools; omitting tools() keeps the defaults.
+                .strictMcpConfig(true) // Do not load MCP servers from the CLI's configuration.
+                .persistSession(false);
+    }
 
     static JsonObject object(JsonValue value) {
         return value != null && value.isObject() ? value.asObject() : JsonObject.empty();
@@ -70,7 +72,7 @@ public final class ModelSelectionSample {
                     if (number != null) windowSet.add(number);
                 }
             }
-            defaultWindow = positiveInteger(raw.get("defaultContextWindow"));
+            Long directDefaultWindow = positiveInteger(raw.get("defaultContextWindow"));
             for (JsonValue value : object(raw.get("context_config")).members().values()) {
                 JsonObject entry = object(value);
                 Long number = positiveInteger(entry.get("token_count"));
@@ -81,7 +83,8 @@ public final class ModelSelectionSample {
             }
             windows.addAll(windowSet);
             Collections.sort(windows);
-            if (!windows.contains(defaultWindow)) defaultWindow = windows.isEmpty() ? null : windows.get(0);
+            if (windows.contains(directDefaultWindow)) defaultWindow = directDefaultWindow;
+            if (defaultWindow == null && !windows.isEmpty()) defaultWindow = windows.get(0);
 
             LinkedHashSet<String> effortSet = new LinkedHashSet<String>();
             JsonValue directEfforts = raw.get("efforts");
@@ -91,7 +94,8 @@ public final class ModelSelectionSample {
                 }
             }
             JsonValue configuredDefault = raw.get("defaultEffort");
-            if (configuredDefault != null && configuredDefault.isString()) defaultEffort = configuredDefault.asString();
+            String directDefaultEffort = configuredDefault != null && configuredDefault.isString()
+                    ? configuredDefault.asString() : null;
             JsonObject configured = object(object(object(raw.get("thinking_config")).get("enabled")).get("efforts"));
             for (Map.Entry<String, JsonValue> entry : configured.members().entrySet()) {
                 if (entry.getKey().trim().isEmpty() || !entry.getValue().isObject()) continue;
@@ -101,7 +105,8 @@ public final class ModelSelectionSample {
                 }
             }
             efforts.addAll(effortSet);
-            if (!efforts.contains(defaultEffort)) defaultEffort = efforts.isEmpty() ? null : efforts.get(0);
+            if (efforts.contains(directDefaultEffort)) defaultEffort = directDefaultEffort;
+            if (defaultEffort == null && !efforts.isEmpty()) defaultEffort = efforts.get(0);
         }
     }
 
@@ -110,6 +115,23 @@ public final class ModelSelectionSample {
         for (ModelInfo model : models) if (model.isEnabled()) result.add(model);
         if (result.isEmpty()) throw new IllegalStateException("No enabled models in runtime catalog.");
         return result;
+    }
+
+    static int defaultModelIndex(List<ModelInfo> models) {
+        int auto = -1;
+        for (int i = 0; i < models.size(); i++) {
+            ModelInfo model = models.get(i);
+            if (flag(object(model.raw()).get("isDefault"))) return i;
+            if (auto == -1 && "auto".equals(model.modelId().value())) auto = i;
+        }
+        return Math.max(0, auto);
+    }
+
+    static String promptOrDefault(List<String> words) {
+        String prompt = String.join(" ", words);
+        return prompt.trim().isEmpty()
+                ? "Explain in one sentence why applications should select models from runtime metadata."
+                : prompt;
     }
 
     static int selection(String input, List<String> values, int fallback) {
@@ -129,6 +151,7 @@ public final class ModelSelectionSample {
         if (defaults) return fallback;
         while (true) {
             System.out.print(label + " [" + (fallback + 1) + "]: ");
+            System.out.flush();
             String line = input.readLine();
             if (line == null) throw new IllegalArgumentException("Selection input ended.");
             try { return selection(line, values, fallback); }
@@ -169,23 +192,13 @@ public final class ModelSelectionSample {
             List<ModelInfo> models;
             // Close the discovery session before waiting for user input.
             try (QoderClient client = QoderClient.builder().auth(Auth.accessTokenEnv()).build();
-                 QoderSession session = client.openSession(SessionOptions.builder()
-                         .tools(NO_TOOLS).build()).toCompletableFuture().get()) {
+                 QoderSession session = client.openSession(textOnlyOptions().build()).toCompletableFuture().get()) {
                 models = enabled(session.getAvailableModels().toCompletableFuture().get());
             }
             BufferedReader input = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
             List<String> ids = new ArrayList<String>();
-            int defaultModel = 0;
-            boolean foundDefault = false;
-            for (int i = 0; i < models.size(); i++) {
-                ModelInfo model = models.get(i);
-                ids.add(model.modelId().value());
-                if (!foundDefault && (flag(object(model.raw()).get("isDefault")) || "auto".equals(model.modelId().value()))) {
-                    defaultModel = i;
-                    foundDefault = true;
-                }
-            }
-            ModelInfo selected = models.get(choose(input, "Model", ids, defaultModel, defaults));
+            for (ModelInfo model : models) ids.add(model.modelId().value());
+            ModelInfo selected = models.get(choose(input, "Model", ids, defaultModelIndex(models), defaults));
             Choices choices = new Choices(selected);
             List<String> windows = new ArrayList<String>();
             for (Long window : choices.windows) windows.add(window.toString());
@@ -196,14 +209,13 @@ public final class ModelSelectionSample {
             System.out.println("Selected: " + selected.modelId().value() + "; context="
                     + (window == null ? "model default" : window) + "; reasoning=" + (effort == null ? "model default" : effort));
             ModelPolicyResult cached = policy(selected, window, effort, Collections.<ModelInfo>emptyList());
-            SessionOptions options = SessionOptions.builder().tools(NO_TOOLS).maxTurns(1)
+            SessionOptions options = textOnlyOptions().maxTurns(1)
                     .modelSelection(ModelSelection.policy(selected.modelId(), context -> {
                         policy(selected, window, effort, context.availableModels());
                         System.out.println("[model-policy] using cached selection");
                         return CompletableFuture.completedFuture(cached);
                     })).build();
-            query(options, words.isEmpty() ? "Explain in one sentence why applications should select models from runtime metadata."
-                    : String.join(" ", words));
+            query(options, promptOrDefault(words));
         } catch (Exception failure) {
             System.err.println("Model selection failed (" + failure.getClass().getSimpleName() + ").");
             System.exit(1);
@@ -219,7 +231,8 @@ public final class ModelSelectionSample {
                 while (cursor.hasNext()) {
                     SdkMessage message = cursor.next();
                     if (message instanceof AssistantMessage) {
-                        System.out.println(((AssistantMessage) message).getText());
+                        String text = ((AssistantMessage) message).getText();
+                        if (!text.isEmpty()) System.out.println(text);
                     } else if (message instanceof ResultMessage) {
                         ResultOutcome outcome = ((ResultMessage) message).outcome();
                         if (outcome != ResultOutcome.SUCCESS) {

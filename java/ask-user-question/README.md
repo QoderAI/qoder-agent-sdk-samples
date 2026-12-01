@@ -17,8 +17,8 @@ free-text answers.
 
 Use JDK 11 or later (17 recommended), Maven 3.6.3 or later, and
 `QODER_PERSONAL_ACCESS_TOKEN` from your environment. The standalone POM resolves
-`com.qoder.sdk:qoder-agent-sdk:0.2.4` from Maven Central and compiles for Java 8.
-Leave `QODERCLI_PATH` unset to use the SDK's verified, managed CLI 1.1.80.
+`com.qoder.sdk:qoder-agent-sdk:0.2.5` from Maven Central and compiles for Java 8.
+Leave `QODERCLI_PATH` unset to use the SDK's managed CLI 1.1.80.
 See [Java runtime notes](../README.md#runtime); CLI 1.1.81+ is incompatible
 with this SDK's separate-process mode.
 
@@ -48,8 +48,9 @@ mvn compile exec:java -Dexec.args='"Ask me which database to use, then recommend
 
 ## Behavior
 
-- `tools` exposes only `AskUserQuestion`. The tool is not preapproved, so the
-  runtime sends each call to `canUseTool`.
+- `tools` exposes only `AskUserQuestion`. The sample skips local settings sources
+  and configured MCP servers, and does not preapprove the tool, so the runtime
+  sends each call to `canUseTool`.
 - The handler validates the question objects, reads one answer per question,
   and returns `PermissionResult.allow(updatedInput)`. The updated input keeps
   every original field and adds an `answers` object keyed by the exact question
@@ -63,12 +64,11 @@ mvn compile exec:java -Dexec.args='"Ask me which database to use, then recommend
 
 The handler blocks while it waits for the terminal. The SDK invokes it on its
 callback lane, not on the thread that reads CLI output, so the stream keeps
-flowing. SDK 0.2.4 fails a permission request that is still pending after
-`controlRequestTimeoutMs`, 60 seconds by default; the sample raises that limit to
-ten minutes. The setting applies to every control request of the session, so
-choose a value that matches how long your interface may wait. Terminal input
-cannot be interrupted: an answer typed after the request was cancelled is
-discarded and reported as a denial.
+flowing. In SDK 0.2.5 the pending `canUseTool` callback still shares
+`controlRequestTimeoutMs` (60 seconds by default) with other control operations.
+The sample raises the timeout to ten minutes. This sets the SDK's wait limit;
+it does not prevent earlier cancellation or unblock a terminal read. An answer
+typed after cancellation is discarded and reported as a denial by the handler.
 
 Failures exit nonzero. Conditions the sample detects itself are printed as a
 message; SDK failures report only the exception type, avoiding raw exception

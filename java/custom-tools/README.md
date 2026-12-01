@@ -19,8 +19,8 @@ configuration file is involved.
 
 Use JDK 11 or later (17 recommended), Maven 3.6.3 or later, and
 `QODER_PERSONAL_ACCESS_TOKEN` from your environment. The standalone POM resolves
-`com.qoder.sdk:qoder-agent-sdk:0.2.4` from Maven Central and compiles for Java 8.
-Leave `QODERCLI_PATH` unset to use the SDK's verified, managed CLI 1.1.80.
+`com.qoder.sdk:qoder-agent-sdk:0.2.5` from Maven Central and compiles for Java 8.
+Leave `QODERCLI_PATH` unset to use the SDK's managed CLI 1.1.80.
 See [Java runtime notes](../README.md#runtime); CLI 1.1.81+ is incompatible
 with this SDK's separate-process mode.
 
@@ -55,11 +55,13 @@ tools answer with an error result, and the agent reports that it has no data.
 - `InProcessMcpServer.builder()` collects the tools under the server name
   `release_readiness`, and `McpServerConfig.inProcess(name, server)` registers
   it in `SessionOptions.mcpServers`.
-- The CLI names an MCP tool `mcp__<server>__<tool>`. The session exposes and
-  preapproves exactly `mcp__release_readiness__get_build_status` and
+- `tools(Collections.emptyList())` explicitly disables built-in tools in SDK
+  0.2.5. MCP tools use a separate configuration. `strictMcpConfig(true)` limits
+  loaded MCP servers to the sample's `release_readiness` server.
+- The CLI names an MCP tool `mcp__<server>__<tool>`. `allowedTools` preapproves
+  `mcp__release_readiness__get_build_status` and
   `mcp__release_readiness__get_open_incidents`, so no `canUseTool` handler is
-  needed and no other tool is available. The model is `auto`, with a four-turn
-  limit.
+  needed. The model is `auto`, with a four-turn limit.
 - A handler returns a `CompletionStage<JsonValue>`. The sample returns an MCP
   result object, `{"content":[{"type":"text","text":...}]}`, with `isError`
   set when the service is unknown or the argument is invalid; the model sees

@@ -10,7 +10,11 @@ import com.qoder.sdk.session.SessionSnapshot;
 import com.qoder.sdk.session.SessionStoreEntry;
 import com.qoder.sdk.session.VersionToken;
 
+import java.io.UnsupportedEncodingException;
 import java.net.URI;
+import java.net.URISyntaxException;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -43,6 +47,7 @@ import java.util.concurrent.TimeUnit;
  */
 public final class PostgresSessionStore implements SessionDeletionStore, AutoCloseable {
     private static final String KEY = "project_key = ? AND session_id = ? AND subpath = ?";
+    private static final String JDBC_PREFIX = "jdbc:postgresql://";
 
     private final Connection connection;
     private final String entries;
@@ -76,31 +81,58 @@ public final class PostgresSessionStore implements SessionDeletionStore, AutoClo
 
     /**
      * Opens a connection from the URL form the TypeScript and Python samples use,
-     * {@code postgresql://user:password@host:port/database}. The URL is never logged.
+     * {@code postgresql://user:password@host:port/database}. Userinfo is passed to JDBC
+     * separately from the URL, and connection errors do not echo the URL.
      */
     public static Connection open(String url) throws SQLException {
+        // Calling the driver directly does not depend on which class loader DriverManager searches.
+        return open(url, new org.postgresql.Driver());
+    }
+
+    static Connection open(String url, java.sql.Driver driver) throws SQLException {
+        if (url == null) throw invalidUrl();
         URI uri;
         try {
-            uri = URI.create(url);
-        } catch (IllegalArgumentException malformed) {
-            uri = URI.create("invalid:/");
+            uri = new URI(url);
+        } catch (URISyntaxException malformed) {
+            throw invalidUrl(); // The parser's message and cause would expose the input.
         }
         boolean postgres = "postgresql".equals(uri.getScheme()) || "postgres".equals(uri.getScheme());
-        if (!postgres || uri.getHost() == null) {
-            throw new IllegalArgumentException("Use postgresql://user:password@host:port/database.");
+        String path = uri.getRawPath();
+        if (!postgres || uri.getHost() == null || path.indexOf('/', 1) >= 0) {
+            throw invalidUrl();
         }
         Properties credentials = new Properties();
-        String userInfo = uri.getUserInfo();
+        String userInfo = uri.getRawUserInfo();
         if (userInfo != null) {
             int colon = userInfo.indexOf(':');
-            credentials.setProperty("user", colon < 0 ? userInfo : userInfo.substring(0, colon));
-            if (colon >= 0) credentials.setProperty("password", userInfo.substring(colon + 1));
+            credentials.setProperty("user", decodeUserInfo(colon < 0 ? userInfo : userInfo.substring(0, colon)));
+            if (colon >= 0) credentials.setProperty("password", decodeUserInfo(userInfo.substring(colon + 1)));
         }
-        String jdbc = "jdbc:postgresql://" + uri.getHost() + (uri.getPort() < 0 ? "" : ":" + uri.getPort())
-                + (uri.getRawPath() == null ? "/" : uri.getRawPath())
-                + (uri.getRawQuery() == null ? "" : "?" + uri.getRawQuery());
-        // Calling the driver directly does not depend on which class loader DriverManager searches.
-        return new org.postgresql.Driver().connect(jdbc, credentials);
+        String query = uri.getRawQuery();
+        // pgJDBC requires a slash after the host; in the database name '+' is literal.
+        String jdbc = JDBC_PREFIX + uri.getHost() + (uri.getPort() < 0 ? "" : ":" + uri.getPort())
+                + (path.isEmpty() ? "/" : path.replace("+", "%2B"))
+                + (query == null ? "" : "?" + query);
+        try {
+            return driver.connect(jdbc, credentials);
+        } catch (SQLException failure) {
+            // Driver errors can include the JDBC URL, whose query can also contain credentials.
+            throw new SQLException("Could not open the PostgreSQL connection.",
+                    failure.getSQLState(), failure.getErrorCode());
+        }
+    }
+
+    private static String decodeUserInfo(String raw) {
+        try {
+            return URLDecoder.decode(raw.replace("+", "%2B"), StandardCharsets.UTF_8.name());
+        } catch (UnsupportedEncodingException impossible) {
+            throw new AssertionError(impossible); // UTF-8 is required by Java.
+        }
+    }
+
+    private static IllegalArgumentException invalidUrl() {
+        return new IllegalArgumentException("Use postgresql://user:password@host:port/database.");
     }
 
     public CompletionStage<Void> ensureSchema() {

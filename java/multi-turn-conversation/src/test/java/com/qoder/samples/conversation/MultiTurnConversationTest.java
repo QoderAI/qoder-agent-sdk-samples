@@ -7,10 +7,12 @@ import com.qoder.sdk.message.AssistantMessage;
 import com.qoder.sdk.message.ResultMessage;
 import com.qoder.sdk.message.SdkMessage;
 import com.qoder.sdk.message.TextBlock;
+import com.qoder.sdk.message.ThinkingBlock;
 import org.junit.Test;
 
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Arrays;
 import java.util.Iterator;
@@ -36,6 +38,37 @@ public class MultiTurnConversationTest {
     }
 
     @Test
+    public void skipsAssistantMessagesWithoutVisibleText() throws Exception {
+        AssistantMessage thinking = new AssistantMessage(null, null, null,
+                Arrays.asList(new ThinkingBlock("not output", null, "{}")));
+        ResultMessage result = success();
+        Cursor cursor = new Cursor(thinking, assistant(" \n\t"), assistant("  answer"), result);
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (PrintStream out = new PrintStream(bytes, true, "UTF-8")) {
+            assertSame(result, MultiTurnConversation.readTurn(cursor, out));
+        }
+        assertEquals("  answer" + System.lineSeparator(), bytes.toString("UTF-8"));
+    }
+
+    @Test
+    public void invalidResumeAndRepeatedCloseLeaveApplicationRunning() throws Exception {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        PrintStream original = System.out;
+        try (PrintStream out = new PrintStream(bytes, true, "UTF-8");
+             MultiTurnConversation app = new MultiTurnConversation(null, Paths.get("."))) {
+            System.setOut(out);
+            app.resume(); // No SDK client should be needed when no ID is available.
+            app.closeSession();
+            app.closeSession();
+            app.send("still closed");
+        } finally {
+            System.setOut(original);
+        }
+        assertEquals("[state] no previous session to resume" + System.lineSeparator()
+                + "[state] closed; use /resume" + System.lineSeparator(), bytes.toString("UTF-8"));
+    }
+
+    @Test
     public void eofWithoutResultIsFailure() {
         assertThrows(IllegalStateException.class, () -> MultiTurnConversation.readTurn(new Cursor(), sink()));
     }
@@ -55,10 +88,26 @@ public class MultiTurnConversationTest {
         SessionOptions options = MultiTurnConversation.options(Paths.get("."), "previous-session");
         assertEquals("previous-session", options.resumeSessionId().get());
         assertEquals(SessionStorage.cliLocal().mode(), options.sessionStorage().mode());
+        assertTrue(options.persistSession());
+        assertTrue(options.strictMcpConfig());
         assertEquals(Paths.get("."), options.workingDirectory().get());
         assertFalse(MultiTurnConversation.options(Paths.get("."), null).resumeSessionId().isPresent());
         assertEquals(options.tools(), options.allowedTools());
         assertFalse(options.tools().contains("Bash"));
+    }
+
+    @Test
+    public void forwardsExplicitConfigDirectoryForNewAndResumedSessions() {
+        Path workspace = Paths.get(".");
+        String configDir = Paths.get("custom-config").toAbsolutePath().toString();
+        assertEquals(configDir, MultiTurnConversation.options(workspace, null, configDir)
+                .environment().get("QODER_CONFIG_DIR"));
+        assertEquals(configDir, MultiTurnConversation.options(workspace, "previous-session", configDir)
+                .environment().get("QODER_CONFIG_DIR"));
+        assertFalse(MultiTurnConversation.options(workspace, null, null)
+                .environment().containsKey("QODER_CONFIG_DIR"));
+        assertFalse(MultiTurnConversation.options(workspace, null, "")
+                .environment().containsKey("QODER_CONFIG_DIR"));
     }
 
     private static final class Cursor implements MessageCursor {

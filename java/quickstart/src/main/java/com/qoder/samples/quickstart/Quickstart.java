@@ -65,6 +65,7 @@ public final class Quickstart {
                         .modelSelection(ModelSelection.staticModel(ModelId.of("auto")))
                         .tools(readOnlyTools)
                         .allowedTools(readOnlyTools)
+                        .strictMcpConfig(true)
                         .maxTurns(4)
                         .build())
                 .build();
@@ -77,7 +78,8 @@ public final class Quickstart {
             while (messages.hasNext()) {
                 SdkMessage message = messages.next();
                 if (message instanceof AssistantMessage) {
-                    output.print(((AssistantMessage) message).getText());
+                    String text = ((AssistantMessage) message).getText();
+                    if (!text.isEmpty()) output.println(text);
                 } else if (message instanceof ResultMessage) {
                     ResultOutcome outcome = ((ResultMessage) message).outcome();
                     if (outcome != ResultOutcome.SUCCESS) {
@@ -89,7 +91,6 @@ public final class Quickstart {
             if (!completed) {
                 throw new IllegalStateException("The query ended without a success result.");
             }
-            output.println();
         }
     }
 }

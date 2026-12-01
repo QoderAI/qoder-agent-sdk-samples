@@ -52,14 +52,14 @@ commands.
 ## Compatibility
 
 TypeScript and Python manifests declare compatible SDK version ranges; their
-lockfiles record the exact versions used by CI. Java POMs pin SDK 0.2.4 from
+lockfiles record the exact versions used by CI. Java POMs pin SDK 0.2.5 from
 Maven Central and compile with `--release 8`.
 
 Dependency versions (build and runtime checks are reported separately):
 
 - TypeScript SDK 1.0.16
 - Python SDK 1.0.10
-- Java SDK 0.2.4
+- Java SDK 0.2.5
 
 ## License and terms
 

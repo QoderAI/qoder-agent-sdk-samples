@@ -50,7 +50,7 @@ public class ToolPermissionsTest {
     public void deniesShellCombinationsAndOtherPrograms() {
         for (String text : new String[]{"git status --short; echo hi", "git status --short\necho hi",
                 "git status --short && echo hi", "git status --short $(echo hi)", "git status --short > x",
-                "git reset --hard", "echo git status --short"}) {
+                "git reset --hard", "echo git status --short", " git status --short", "git status --short\n"}) {
             assertFalse(text, ToolPermissions.authorize(request("Bash", command(text)), ACTIVE).isAllowed());
         }
     }
@@ -74,6 +74,8 @@ public class ToolPermissionsTest {
         SessionOptions options = ToolPermissions.options(Paths.get("."), new AtomicInteger());
         assertTrue(options.tools().contains("Bash"));
         assertFalse(options.allowedTools().contains("Bash"));
+        assertTrue(options.strictMcpConfig());
+        assertTrue(options.settingSources().get().isEmpty());
         assertTrue(options.canUseTool().isPresent());
         assertEquals(PermissionMode.DEFAULT, options.permissionMode().get());
     }

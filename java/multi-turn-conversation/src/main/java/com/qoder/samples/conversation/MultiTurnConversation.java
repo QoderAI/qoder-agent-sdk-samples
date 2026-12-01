@@ -42,13 +42,19 @@ public final class MultiTurnConversation implements AutoCloseable {
     }
 
     static SessionOptions options(Path workspace, String resume) {
+        return options(workspace, resume, System.getenv("QODER_CONFIG_DIR"));
+    }
+
+    static SessionOptions options(Path workspace, String resume, String configDir) {
         SessionOptions.Builder builder = SessionOptions.builder().workingDirectory(workspace)
                 .modelSelection(ModelSelection.staticModel(ModelId.of("auto")))
                 .tools(Arrays.asList("Read", "Glob", "Grep")).allowedTools(Arrays.asList("Read", "Glob", "Grep"))
+                .strictMcpConfig(true)
                 // The SDK forwards only allowlisted environment variables to the CLI child.
-                // HOME locates the CLI-local history under the user home that /resume reopens.
+                // HOME supplies the default CLI-local history location; forward an explicit override below.
                 .putEnvironment("HOME", System.getProperty("user.home"))
-                .sessionStorage(SessionStorage.cliLocal()).maxTurns(8);
+                .sessionStorage(SessionStorage.cliLocal()).persistSession(true).maxTurns(8);
+        if (configDir != null && !configDir.isEmpty()) builder.putEnvironment("QODER_CONFIG_DIR", configDir);
         if (resume != null) builder.resume(resume);
         return builder.build();
     }
@@ -60,6 +66,16 @@ public final class MultiTurnConversation implements AutoCloseable {
         sessionId = session.initialization().toCompletableFuture().get().sessionId().orElse(sessionId);
         cursor = session.messages().openCursor();
         System.out.println("[lifecycle] session opened" + (resume ? " (resumed)" : ""));
+    }
+
+    void resume() throws Exception {
+        if (session != null) {
+            System.out.println("[state] session already open; use /close first");
+        } else if (sessionId == null) {
+            System.out.println("[state] no previous session to resume");
+        } else {
+            open(true);
+        }
     }
 
     void send(String prompt) throws Exception {
@@ -83,7 +99,10 @@ public final class MultiTurnConversation implements AutoCloseable {
     static ResultMessage readTurn(MessageCursor cursor, PrintStream out) {
         while (cursor.hasNext()) {
             SdkMessage message = cursor.next();
-            if (message instanceof AssistantMessage) out.println(((AssistantMessage) message).getText());
+            if (message instanceof AssistantMessage) {
+                String text = ((AssistantMessage) message).getText();
+                if (!text.trim().isEmpty()) out.println(text);
+            }
             if (message instanceof ResultMessage) return (ResultMessage) message;
         }
         throw new IllegalStateException("Session ended before the turn result.");
@@ -105,8 +124,8 @@ public final class MultiTurnConversation implements AutoCloseable {
                 + (interrupted ? " (interrupt acknowledged)" : ""));
         requireTurn(result, interrupted);
         if (interrupted && result.outcome() == ResultOutcome.ERROR) {
-            // On the pinned SDK/CLI pair, direct continuation after an interrupted
-            // error result can stall. Reopen from persisted history before reuse.
+            // Keep the recovery path for a stall observed with SDK 0.2.3 / CLI 1.1.80.
+            // Reopen from persisted history before reuse.
             System.out.println("[lifecycle] recovering after interruption");
             closeSession();
             open(true);
@@ -120,14 +139,17 @@ public final class MultiTurnConversation implements AutoCloseable {
     }
 
     void closeSession() {
-        try {
-            if (session != null) session.close();
-        } finally {
-            if (cursor != null) cursor.close();
-            if (turn != null) turn.cancel(true);
+        QoderSession activeSession = session;
+        if (activeSession == null) return;
+        Future<ResultMessage> activeTurn = turn;
+        try (MessageCursor activeCursor = cursor) {
             session = null;
             cursor = null;
             turn = null;
+            interrupted = false;
+            activeSession.close();
+        } finally {
+            if (activeTurn != null) activeTurn.cancel(true);
         }
         System.out.println("[lifecycle] session closed; retained session ID: " + (sessionId != null));
     }
@@ -152,7 +174,7 @@ public final class MultiTurnConversation implements AutoCloseable {
                 if ("/wait".equals(input)) app.awaitTurn();
                 else if ("/interrupt".equals(input)) app.interrupt();
                 else if ("/close".equals(input)) app.closeSession();
-                else if ("/resume".equals(input)) app.open(true);
+                else if ("/resume".equals(input)) app.resume();
                 else if ("/status".equals(input)) System.out.println("[state] "
                         + (app.session == null ? "closed" : app.turn != null && !app.turn.isDone() ? "generating" : "idle"));
                 else if (input.startsWith("/")) System.out.println("Unknown application command.");

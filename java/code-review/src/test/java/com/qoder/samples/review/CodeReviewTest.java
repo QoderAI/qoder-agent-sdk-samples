@@ -62,6 +62,18 @@ public class CodeReviewTest {
     }
 
     @Test
+    public void reportsTheByteLimitFromTheGitOutputReader() throws Exception {
+        Path repo = repository();
+        write(repo, "item.txt", "old\n");
+        git(repo, "add", "item.txt");
+        git(repo, "commit", "-qm", "base");
+        write(repo, "item.txt", String.join("", Collections.nCopies(20_000, "added\n")));
+        assertEquals("Diff exceeds 100,000 bytes; review a smaller change.",
+                assertThrows(CodeReview.DiffTooLargeException.class, () -> CodeReview.readDiff(repo, null, "HEAD"))
+                        .getMessage());
+    }
+
+    @Test
     public void keepsGitWarningsOutOfTheDiff() throws Exception {
         Path repo = repository();
         write(repo, "item.txt", "old\n");

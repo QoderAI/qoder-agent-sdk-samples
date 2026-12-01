@@ -44,13 +44,13 @@ Java 构建需要 JDK 11 或更高版本（推荐 17）和 Maven 3.6.3 或更高
 ## 兼容性
 
 TypeScript/Python 依赖清单声明兼容的版本范围，锁文件记录 CI 使用的确切版本。
-Java POM 固定使用 Maven Central 的 SDK 0.2.4，并以 `--release 8` 编译。
+Java POM 固定使用 Maven Central 的 SDK 0.2.5，并以 `--release 8` 编译。
 
 依赖版本（构建与真实运行验证分别记录）：
 
 - TypeScript SDK 1.0.16
 - Python SDK 1.0.10
-- Java SDK 0.2.4
+- Java SDK 0.2.5
 
 ## 许可与条款
 

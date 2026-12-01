@@ -6,8 +6,8 @@ Separate tool visibility, preapproval, and a host authorization callback.
 
 Use JDK 11 or later (17 recommended), Maven 3.6.3 or later, and
 `QODER_PERSONAL_ACCESS_TOKEN` from your environment. The standalone POM resolves
-`com.qoder.sdk:qoder-agent-sdk:0.2.4` from Maven Central and compiles for Java 8.
-Leave `QODERCLI_PATH` unset to use the SDK's verified, managed CLI 1.1.80.
+`com.qoder.sdk:qoder-agent-sdk:0.2.5` from Maven Central and compiles for Java 8.
+Leave `QODERCLI_PATH` unset to use the SDK's managed CLI 1.1.80.
 See [Java runtime notes](../README.md#runtime); CLI 1.1.81+ is incompatible
 with this SDK's separate-process mode.
 
@@ -29,7 +29,10 @@ explanation. The workspace defaults to the current directory.
 ## Policy
 
 - `tools` exposes `Read`, `Glob`, `Grep`, and `Bash`.
-- `allowedTools` preapproves only the three read tools.
+- `allowedTools` preapproves only the three read tools; it is not a visibility
+  allowlist. `strictMcpConfig(true)` excludes MCP servers configured outside the
+  sample, and `settingSources(Collections.emptyList())` skips settings sources
+  that could otherwise provide local permission rules.
 - `canUseTool` handles requests that need host authorization, including Bash.
 - The callback allows only exact `git status --short` / `--porcelain` commands,
   optionally with `--no-pager`, and removes other unreviewed input fields.
@@ -39,7 +42,10 @@ explanation. The workspace defaults to the current directory.
 The handler returns a completed future without terminal input or blocking work.
 It prints only its allow/deny decision, never tool input. The final callback count
 shows whether the runtime actually asked the host. Preapproved tools do not
-necessarily call this handler. The model is `auto`, with a three-turn limit.
+necessarily call this handler. SDK 0.2.5 also lets callbacks update permission
+rules on approval or interrupt the current turn on denial. This example uses
+neither: each callback decides only the current request. The model is `auto`,
+with a three-turn limit.
 
 This is a narrow sample policy for a trusted local Git installation and
 repository configuration, not an OS sandbox. The cursor and client close on

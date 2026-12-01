@@ -114,9 +114,11 @@ public class CustomToolsTest {
     @Test
     public void exposesAndPreapprovesOnlyTheTwoMcpTools() {
         SessionOptions options = CustomTools.options(CustomTools.server(DATA));
+        assertTrue(options.explicitTools().isPresent());
+        assertTrue(options.explicitTools().get().isEmpty());
+        assertTrue(options.strictMcpConfig());
         assertEquals(Arrays.asList("mcp__release_readiness__get_build_status",
-                "mcp__release_readiness__get_open_incidents"), options.tools());
-        assertEquals(options.tools(), options.allowedTools());
+                "mcp__release_readiness__get_open_incidents"), options.allowedTools());
         assertEquals(1, options.mcpServers().size());
         McpServerConfig config = options.mcpServers().get(0);
         assertEquals("release_readiness", config.name());

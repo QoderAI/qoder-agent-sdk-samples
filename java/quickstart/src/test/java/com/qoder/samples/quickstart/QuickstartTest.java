@@ -23,11 +23,13 @@ public class QuickstartTest {
     @Test
     public void printsAssistantTextWithoutDuplicatingResultAndClosesCursor() throws Exception {
         StubCursor cursor = new StubCursor(
+                new AssistantMessage(null, null, null, Arrays.asList(new TextBlock("Opening README"))),
+                AssistantMessage.builder().build(),
                 new AssistantMessage(null, null, null, Arrays.asList(new TextBlock("Hello"))),
                 ResultMessage.builder().wireSubtype("success").result("Hello").build());
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         Quickstart.consume(cursor, new PrintStream(bytes, true, "UTF-8"));
-        assertEquals("Hello" + System.lineSeparator(), bytes.toString("UTF-8"));
+        assertEquals("Opening README" + System.lineSeparator() + "Hello" + System.lineSeparator(), bytes.toString("UTF-8"));
         assertTrue(cursor.closed);
     }
 
@@ -67,6 +69,7 @@ public class QuickstartTest {
         SessionOptions options = Quickstart.request(Paths.get("."), "Describe this repository").options();
         assertEquals(Arrays.asList("Read", "Glob", "Grep"), options.tools());
         assertEquals(Arrays.asList("Read", "Glob", "Grep"), options.allowedTools());
+        assertTrue(options.strictMcpConfig());
         assertEquals(Integer.valueOf(4), options.maxTurns().get());
     }
 

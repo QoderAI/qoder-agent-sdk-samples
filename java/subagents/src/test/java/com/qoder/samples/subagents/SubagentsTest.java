@@ -4,9 +4,11 @@ import com.qoder.sdk.InvalidOptionsException;
 import com.qoder.sdk.MessageCursor;
 import com.qoder.sdk.SessionOptions;
 import com.qoder.sdk.agent.AgentDefinition;
+import com.qoder.sdk.json.JsonValue;
 import com.qoder.sdk.message.AssistantMessage;
 import com.qoder.sdk.message.ResultMessage;
 import com.qoder.sdk.message.SdkMessage;
+import com.qoder.sdk.message.TaskStartedMessage;
 import com.qoder.sdk.message.TextBlock;
 import org.junit.Test;
 
@@ -48,6 +50,7 @@ public class SubagentsTest {
         SessionOptions options = Subagents.request(Paths.get(".")).options();
         assertEquals(Arrays.asList("Agent", "Read", "Glob", "Grep"), options.tools());
         assertEquals(options.tools(), options.allowedTools());
+        assertTrue(options.strictMcpConfig());
         for (AgentDefinition agent : Subagents.agents().values()) {
             assertTrue(agent.tools() + " must be exposed by the session", options.tools().containsAll(agent.tools()));
         }
@@ -60,7 +63,7 @@ public class SubagentsTest {
 
     @Test
     public void rejectsAMissingWorkspace() {
-        assertThrows(IllegalArgumentException.class,
+        assertThrows(Subagents.SampleFailure.class,
                 () -> Subagents.request(Paths.get("does-not-exist-" + System.nanoTime())));
     }
 
@@ -76,7 +79,23 @@ public class SubagentsTest {
                 ResultMessage.builder().wireSubtype("success").result("Plan").build());
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         Subagents.consume(cursor, new PrintStream(bytes, true, "UTF-8"));
-        assertEquals("Plan" + System.lineSeparator(), bytes.toString("UTF-8"));
+        assertEquals("Plan" + System.lineSeparator() + "[subagents] started: none observed"
+                + System.lineSeparator(), bytes.toString("UTF-8"));
+        assertTrue(cursor.closed);
+    }
+
+    @Test
+    public void reportsDeclaredTaskStartsWithoutPrintingChildAssistantText() throws Exception {
+        TaskStartedMessage started = new TaskStartedMessage(null, null, null, JsonValue.parse(
+                "{\"task_type\":\"local_agent\",\"subagent_type\":\"architecture-explorer\"}").asObject());
+        AssistantMessage child = AssistantMessage.builder().parentToolUseId("agent-call")
+                .content(Arrays.asList(new TextBlock("Child text"))).build();
+        AssistantMessage main = AssistantMessage.builder().content(Arrays.asList(new TextBlock("Plan"))).build();
+        Cursor cursor = new Cursor(started, child, started, main, ResultMessage.builder().wireSubtype("success").build());
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        Subagents.consume(cursor, new PrintStream(bytes, true, "UTF-8"));
+        assertEquals("Plan" + System.lineSeparator() + "[subagents] started: architecture-explorer"
+                + System.lineSeparator(), bytes.toString("UTF-8"));
         assertTrue(cursor.closed);
     }
 

@@ -19,24 +19,27 @@ CLI process 1    -- append --> Redis/PostgreSQL <-- load --    CLI process 2
 ```
 
 The application asks host A to remember a unique marker, confirms that the
-store holds the transcript, resumes the session from the store in a second CLI
-process, and verifies that host B returns the marker. Each host has its own
-`QoderClient`; the store is the only thing they share.
+store holds the transcript, and removes host A's CLI-local root transcript if
+present. Host B resumes from the store in a second CLI process and must return
+the marker. Each host has its own `QoderClient`; the external store supplies the
+conversation history.
 
 ## Requirements
 
 Use JDK 11 or later (17 recommended), Maven 3.6.3 or later, and
 `QODER_PERSONAL_ACCESS_TOKEN` from your environment. The standalone POM resolves
-`com.qoder.sdk:qoder-agent-sdk:0.2.4`, Jedis 8.0.2, and the PostgreSQL JDBC
+`com.qoder.sdk:qoder-agent-sdk:0.2.5`, Jedis 8.0.2, and the PostgreSQL JDBC
 driver 42.7.14 from Maven Central and compiles for Java 8.
-Leave `QODERCLI_PATH` unset to use the SDK's verified, managed CLI 1.1.80.
+Leave `QODERCLI_PATH` unset to use the SDK's managed CLI 1.1.80.
 See [Java runtime notes](../README.md#runtime); CLI 1.1.81+ is incompatible
 with this SDK's separate-process mode.
 
 Runtime queries use your account and may consume credits. The store receives
 the full transcript, including prompts and responses. Both hosts must use the
 same absolute workspace path, because the SDK derives the project part of a
-transcript key from it. Tools are disabled and each query is limited to one turn.
+transcript key from it. Each query explicitly disables built-in tools with an
+empty `tools` list, excludes MCP servers from CLI configuration with
+`strictMcpConfig(true)`, and is limited to one turn.
 
 ## Run
 
@@ -114,7 +117,9 @@ SessionOptions.builder()
 ```
 
 `client.sessions(options)` returns a repository that reads and deletes
-transcripts in the same store without starting a CLI process.
+transcripts in the same store without starting a CLI process. Leave session
+persistence enabled: `persistSession(false)` is incompatible with external
+storage, which depends on transcript mirroring.
 
 The Java `SessionStore` contract asks more of an adapter than appending and
 loading entries. Both adapters implement all of it:
@@ -169,18 +174,27 @@ the contract requires the original line. Every write is one transaction that
 first takes an advisory lock for its session. The adapter uses a single
 connection, which only its worker thread touches.
 
-## Differences from the TypeScript and Python samples
+## Local and external history
 
-- One entry class takes the backend as an argument, and the adapters are
-  separate files. The `memory` backend exists only in Java.
-- The TypeScript and Python samples delete host A's local transcript before
-  host B starts. Java SDK 0.2.4 has no API for CLI-local history, so this sample
-  leaves it in place. It is not used: with an external store, the SDK restores
-  the transcript from the store into a private directory and fails with
-  `requested SessionStore transcript is absent or empty` when the store has no
-  data for the session, even if local history exists.
-- Cleanup deletes the transcript from the store only. Because deletion seals
-  the session, its ID cannot be reused in that backend.
+For an isolated run, set `QODER_CONFIG_DIR` to the absolute path of a temporary
+configuration directory before starting the sample (for example, in a POSIX
+shell: `export QODER_CONFIG_DIR="$(mktemp -d)"`). The sample passes that directory
+to the CLI so host A and `client.localHistory(...)` look for the same transcript.
+If unset or empty, the SDK defaults apply. A relative path is rejected.
+
+Java uses `client.localHistory(options).delete(sessionId)` to remove only host
+A's closed, CLI-local root transcript before resuming. A missing local root is
+fine; other deletion errors stop the sample. The SDK stages the stored
+transcript in a private directory for the resume and does not fall back to
+local history if the store is empty.
+
+Final cleanup calls `client.sessions(options).delete(sessionId)` to remove the
+external transcript tree. This seals the session, so its ID cannot be reused
+in that backend.
+
+Unlike the TypeScript and Python samples, the Java sample has one entry class
+that takes the backend as an argument. Its adapters are separate files, and
+the `memory` backend exists only in Java.
 
 ## Production considerations
 
@@ -193,8 +207,9 @@ database packages. Before deployment:
   life of a transcript, and decide how long seals of deleted sessions are kept
 - replace the single connection and worker with a pool sized for your load
 - monitor `MirrorErrorMessage`; the conversation can succeed even when an
-  external write fails
-- tune `SessionMirrorOptions` to the latency of your backend
+  external write fails. `error()` supplies redacted text for logs, not an error code
+- tune `SessionMirrorOptions` for writes and `sessionStoreLoadTimeoutMs(...)`
+  for each startup read from the store
 - configure Redis persistence and eviction so that transcripts and seals survive
 - add backend-specific load, concurrency, failover, and cleanup tests
 
@@ -225,9 +240,9 @@ mvn -B -ntp clean verify
 
 Each case uses its own Redis prefix or table prefix and removes it afterwards.
 CI starts both services and sets both URLs. `SessionHandoffTest` covers the
-session options, mirror-error handling, result handling, Redis key layout,
-rejection of unsafe table prefixes and URLs, and failure delivery through the
-returned stage.
+launch options, scoped local transcript deletion, late mirror errors, result
+handling, Redis key layout, rejection of unsafe table prefixes and URLs, and
+failure delivery through the returned stage.
 
 For a real check, run the handoff with a disposable workspace and look for
 `[app] External session handoff verified.` followed by

@@ -42,8 +42,7 @@ public final class AskUserQuestion {
             + "\"Integration tests\", and \"Security scan\"; multi-select.\n"
             + "After receiving the answers, summarize the choices in one sentence. Do not use other tools.";
 
-    // The handler waits for a person. SDK 0.2.4 fails a permission request that is still pending after
-    // controlRequestTimeoutMs (60 seconds by default), so the sample allows ten minutes.
+    // Allow up to ten minutes for the permission handler to answer, rather than the SDK's 60-second default.
     static final long ANSWER_TIMEOUT_MS = 10 * 60 * 1000L;
 
     /** A failure this sample detected itself; its message contains no SDK or model output. */
@@ -209,6 +208,8 @@ public final class AskUserQuestion {
         return SessionOptions.builder()
                 .modelSelection(ModelSelection.staticModel(ModelId.of("auto")))
                 .tools(Collections.singletonList("AskUserQuestion"))
+                .strictMcpConfig(true)
+                .settingSources(Collections.emptyList())
                 .permissionMode(PermissionMode.DEFAULT)
                 .canUseTool(handler)
                 .controlRequestTimeoutMs(ANSWER_TIMEOUT_MS)
@@ -226,8 +227,11 @@ public final class AskUserQuestion {
                 if (result.outcome() != ResultOutcome.SUCCESS) {
                     throw new SampleFailure("Query did not succeed: " + result.outcome());
                 }
-                out.println();
-                out.println("assistant> " + result.result().orElse(""));
+                String text = result.result().orElse("");
+                if (!text.trim().isEmpty()) {
+                    out.println();
+                    out.println("assistant> " + text);
+                }
                 completed = true;
             }
         } finally {
@@ -256,7 +260,8 @@ public final class AskUserQuestion {
 
     public static void main(String[] args) {
         try {
-            run(args.length == 0 ? DEFAULT_PROMPT : String.join(" ", args),
+            String prompt = String.join(" ", args);
+            run(prompt.trim().isEmpty() ? DEFAULT_PROMPT : prompt,
                     new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8)), System.out);
         } catch (SampleFailure failure) {
             System.err.println("Ask user question failed: " + failure.getMessage());

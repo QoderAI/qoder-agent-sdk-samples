@@ -1,7 +1,6 @@
 package com.qoder.samples.models;
 
 import com.qoder.sdk.SessionOptions;
-import com.qoder.sdk.internal.session.CliArguments;
 import com.qoder.sdk.json.JsonValue;
 import com.qoder.sdk.model.ModelId;
 import com.qoder.sdk.model.ModelInfo;
@@ -34,6 +33,19 @@ public class ModelSelectionSampleTest {
     }
 
     @Test
+    public void usesNestedDefaultsWhenTopLevelDefaultsAreNotAdvertised() {
+        ModelSelectionSample.Choices choices = new ModelSelectionSample.Choices(model(true,
+                "{\"availableContextWindows\":[8000],\"defaultContextWindow\":999,"
+                + "\"context_config\":{\"large\":{\"token_count\":32000,\"is_default\":true}},"
+                + "\"efforts\":[\"low\"],\"defaultEffort\":\"missing\","
+                + "\"thinking_config\":{\"enabled\":{\"efforts\":{\"high\":{\"is_default\":true}}}}}"));
+        assertEquals(Arrays.asList(8000L, 32000L), choices.windows);
+        assertEquals(Long.valueOf(32000), choices.defaultWindow);
+        assertEquals(Arrays.asList("low", "high"), choices.efforts);
+        assertEquals("high", choices.defaultEffort);
+    }
+
+    @Test
     public void ignoresMalformedMetadataAndUnadvertisedDefaults() {
         ModelSelectionSample.Choices choices = new ModelSelectionSample.Choices(model(true,
                 "{\"availableContextWindows\":[0,-1,1.5,\"8000\",8000,8000,1e50],\"defaultContextWindow\":999,"
@@ -51,6 +63,24 @@ public class ModelSelectionSampleTest {
         assertEquals(Collections.singletonList(enabled), ModelSelectionSample.enabled(Arrays.asList(model(false, "{}"), enabled)));
         assertThrows(IllegalStateException.class, () -> ModelSelectionSample.enabled(Collections.<ModelInfo>emptyList()));
         assertThrows(IllegalStateException.class, () -> ModelSelectionSample.enabled(Collections.singletonList(model(false, "{}"))));
+    }
+
+    @Test
+    public void prefersTheCatalogDefaultToAutoThenFallsBackToTheFirstModel() {
+        ModelInfo auto = ModelInfo.of(ModelId.of("auto"), "Auto", null, true, JsonValue.parse("{}"));
+        ModelInfo explicit = model(true, "{\"isDefault\":true}");
+        ModelInfo ordinary = model(true, "{}");
+        assertEquals(2, ModelSelectionSample.defaultModelIndex(Arrays.asList(ordinary, auto, explicit)));
+        assertEquals(1, ModelSelectionSample.defaultModelIndex(Arrays.asList(ordinary, auto)));
+        assertEquals(0, ModelSelectionSample.defaultModelIndex(Collections.singletonList(ordinary)));
+    }
+
+    @Test
+    public void usesTheDefaultPromptWhenNoNonblankTextWasSupplied() {
+        String fallback = ModelSelectionSample.promptOrDefault(Collections.<String>emptyList());
+        assertFalse(fallback.trim().isEmpty());
+        assertEquals(fallback, ModelSelectionSample.promptOrDefault(Arrays.asList("", "\t ")));
+        assertEquals("Explain models", ModelSelectionSample.promptOrDefault(Arrays.asList("Explain", "models")));
     }
 
     @Test
@@ -91,18 +121,11 @@ public class ModelSelectionSampleTest {
         assertThrows(IllegalStateException.class, () -> ModelSelectionSample.policy(selected, 16000L, null, renamed));
     }
 
-    // Pins the SDK 0.2.4 argument translation that NO_TOOLS depends on. CliArguments is an internal
-    // SDK class used only here, so a later SDK that changes the empty-list semantics fails this test.
     @Test
-    public void noToolsOptionProducesEmptyToolsArgument() {
-        List<String> omitted = CliArguments.forOptions(SessionOptions.builder()
-                .tools(Collections.<String>emptyList()).build(), null);
-        assertFalse(omitted.contains("--tools"));
-        List<String> disabled = CliArguments.forOptions(SessionOptions.builder()
-                .tools(ModelSelectionSample.NO_TOOLS).maxTurns(1).build(), null);
-        int index = disabled.indexOf("--tools");
-        assertTrue(index >= 0);
-        assertEquals("", disabled.get(index + 1));
-        assertFalse(disabled.contains("--allowed-tools"));
+    public void discoveryAndQueryUseExplicitTextOnlyOptionsWithoutSavingHistory() {
+        SessionOptions options = ModelSelectionSample.textOnlyOptions().build();
+        assertEquals(Collections.emptyList(), options.explicitTools().get());
+        assertTrue(options.strictMcpConfig());
+        assertFalse(options.persistSession());
     }
 }

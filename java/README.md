@@ -1,7 +1,7 @@
 # Java samples
 
 Start with [Quickstart](quickstart), a repository-aware query using the published
-Global SDK `com.qoder.sdk:qoder-agent-sdk:0.2.4` from Maven Central.
+Global SDK `com.qoder.sdk:qoder-agent-sdk:0.2.5` from Maven Central.
 
 | Sample | Focus |
 | --- | --- |
@@ -49,15 +49,62 @@ install a local SDK build under the published version before this check.
 ## Runtime
 
 The SDK downloads and verifies its pinned CLI on first use and reuses the cache
-on later runs. Leave `QODERCLI_PATH` unset to use this managed runtime. SDK 0.2.4
+on later runs. Leave `QODERCLI_PATH` unset to use this managed runtime. SDK 0.2.5
 uses a separate CLI process per query and pins CLI 1.1.80; it has no daemon API.
 Do not override it with CLI 1.1.81 or later, which removes that process mode.
 
 The default samples use Global credentials and artifacts. The CN core is a
-separate artifact (`cn.qoder.sdk:qodercn-agent-sdk:0.2.3`) using
+separate artifact (`cn.qoder.sdk:qodercn-agent-sdk:0.2.5`) using
 `QODERCN_PERSONAL_ACCESS_TOKEN`; never put both brands on one classpath.
 
+### Moving from 0.2.4 to 0.2.5
+
+- `tools(Collections.emptyList())` now disables built-in tools. Omit `tools(...)`
+  to keep the defaults. MCP servers are configured separately: use
+  `strictMcpConfig(true)` to expose only the servers supplied by the application.
+- `session.send(...)` now defaults to `NEXT`: a follow-up waits rather than
+  interrupting the active turn. The conversation samples read each turn's result
+  before sending another; use `interrupt()` for an intentional interruption.
+- The SDK no longer loads the CLI's built-in skills. This does not disable
+  user, project, or plugin skills. None of the samples requires a built-in skill.
+
 ## Verification record
+
+**SDK 0.2.5 (December 1, 2026).** On macOS arm64 with JDK 11 and Maven 3.9.16,
+`mvn clean verify` passed for all eleven samples: 119 tests, no failures, errors,
+or skips. The 46 external session storage tests ran with local Redis 8.10.3 and
+PostgreSQL 17.11 enabled and also passed as a standalone Maven build. These
+builds reused a cache populated from Maven Central; the Global core JAR matched
+its published checksum.
+
+In an earlier runtime check of 0.2.5, all eleven Java entry points ran with Global
+authentication and the SDK's managed CLI 1.1.80 on macOS arm64 / JDK 11.
+`QODERCLI_PATH` was unset. All 13 runs on the synthetic repository exited
+successfully (three backends for external session storage).
+
+| Sample | Observed on 0.2.5 |
+| --- | --- |
+| Quickstart | Read the release marker from the repository README. |
+| Multi-turn conversation | After `/close` and `/resume`, the second turn returned the first turn's marker. Active interruption was not exercised. |
+| Streaming chat | One session completed two turns, emitted two text deltas, and returned the remembered marker without duplicate output. |
+| Code review | Identified the inverted comparison in `colors.py:2` and suggested restoring `==`. |
+| Tool permissions | One host callback approved the read-only Git status command; the reply identified the modified file. |
+| Ask user question | The CLI waited for two answers and summarized Production, Unit tests, and Security scan. |
+| Model selection | `--defaults` selected `auto`; the policy callback ran and the query returned `MODEL_OK`. |
+| Hooks | All five registered event types fired, including `PreToolUse` and `PostToolUse`. |
+| Custom tools | The transcript showed one call to each in-process tool; the reply cited both the build revision and the incident ID from the fixture. |
+| Subagents | Both declared agents started, and the transcript showed a separate `Agent` call for each. |
+| External session storage | Redis, PostgreSQL, and the in-memory store each held 19 entries. A new CLI process returned the random marker for each backend, and each run deleted the external transcript. |
+
+**Local history:** If the JVM and CLI resolve different home directories, the SDK
+can report that there is no local transcript even when the CLI wrote one. Set
+`QODER_CONFIG_DIR` to the same absolute directory for both. With a temporary
+configuration directory, the Redis and PostgreSQL entry points each stored 12
+entries, deleted the local JSONL, and resumed the same session ID with the
+original marker. After cleanup each backend retained only a deletion seal. A
+separate control run could not resume the session from an empty Redis namespace.
+
+The following records are from earlier SDK releases.
 
 On November 3, 2026, all seven samples passed the aggregate build and standalone
 builds on macOS arm64 with JDK 11 and Global SDK 0.2.3. All 33 credential-free

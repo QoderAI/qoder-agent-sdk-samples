@@ -170,6 +170,8 @@ public class AskUserQuestionTest {
                 CompletableFuture.completedFuture(PermissionResult.deny("unused")));
         assertEquals(Collections.singletonList("AskUserQuestion"), options.tools());
         assertTrue(options.allowedTools().isEmpty());
+        assertTrue(options.strictMcpConfig());
+        assertTrue(options.settingSources().get().isEmpty());
         assertEquals(PermissionMode.DEFAULT, options.permissionMode().get());
         assertTrue(options.canUseTool().isPresent());
         assertTrue(options.controlRequestTimeoutMs() > SessionOptions.Builder.DEFAULT_CONTROL_REQUEST_TIMEOUT_MS);
@@ -183,6 +185,15 @@ public class AskUserQuestionTest {
         AskUserQuestion.consume(cursor, new PrintStream(bytes, true, "UTF-8"));
         assertEquals(System.lineSeparator() + "assistant> Use staging." + System.lineSeparator(),
                 bytes.toString("UTF-8"));
+        assertTrue(cursor.closed);
+    }
+
+    @Test
+    public void succeedsWithoutPrintingAnEmptyAssistantLine() {
+        Cursor cursor = new Cursor(ResultMessage.builder().wireSubtype("success").build());
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        AskUserQuestion.consume(cursor, new PrintStream(bytes));
+        assertEquals(0, bytes.size());
         assertTrue(cursor.closed);
     }
 

@@ -18,8 +18,8 @@ to delegate every inspection and to synthesize their findings.
 
 Use JDK 11 or later (17 recommended), Maven 3.6.3 or later, and
 `QODER_PERSONAL_ACCESS_TOKEN` from your environment. The standalone POM resolves
-`com.qoder.sdk:qoder-agent-sdk:0.2.4` from Maven Central and compiles for Java 8.
-Leave `QODERCLI_PATH` unset to use the SDK's verified, managed CLI 1.1.80.
+`com.qoder.sdk:qoder-agent-sdk:0.2.5` from Maven Central and compiles for Java 8.
+Leave `QODERCLI_PATH` unset to use the SDK's managed CLI 1.1.80.
 See [Java runtime notes](../README.md#runtime); CLI 1.1.81+ is incompatible
 with this SDK's separate-process mode.
 
@@ -49,9 +49,9 @@ to design verification for a major dependency upgrade through
   session's. Only description and prompt are required.
 - `SessionOptions.agents(Map)` sends the definitions in the initialize request.
   They exist for that session only; nothing is written to the CLI's agent
-  directories. A definition named like a built-in agent replaces it for the
-  session.
+  directories. Choose names distinct from agents already known to the CLI.
 - The session exposes and preapproves `Agent`, `Read`, `Glob`, and `Grep`.
+  `strictMcpConfig(true)` excludes MCP servers from local CLI configuration.
   A subagent's tools are taken from the session's tool set (CLI 1.1.80): a
   tool the session does not expose is unavailable to every agent, and an agent
   whose tool set resolves empty cannot start. Exposing only `Agent`, as the
@@ -66,10 +66,14 @@ to design verification for a major dependency upgrade through
   was replaced by one the CLI already had under that name. The CLI drops every
   declared agent, without failing, when it rejects one of them.
 
-Assistant text is printed as it arrives. Failures exit nonzero. Conditions the
-sample detects itself are printed as a message; SDK failures report only the
-exception type, avoiding raw exception details or credential logging. The cursor
-and client close on all paths.
+The sample prints the main agent's text as it arrives. `parentToolUseId()` on
+assistant messages identifies replies from a subagent, so those messages are
+not printed. Typed `TaskStartedMessage` events show which declared agents
+actually started; the sample reports their names after the reply without
+logging the task prompts. A start event does not prove that the task succeeded.
+Failures exit nonzero. Conditions the sample detects itself are printed as a
+message; SDK failures report only the exception type, avoiding raw exception
+details or credential logging. The cursor and client close on all paths.
 
 ## Verify
 
@@ -80,10 +84,10 @@ mvn -B -ntp clean verify
 Tests use JUnit 4 and the published SDK's public API. They require no token or
 CLI. This directory builds independently when copied out of the repository.
 
-Tests cover the agent definitions, the session options that restrict the main
-agent to delegation, workspace validation, the SDK's validation of definitions,
-and result handling.
+Tests cover the agent definitions, session tools and delegation prompt,
+workspace validation, the SDK's validation of definitions, and handling of
+main/child replies, task starts, and results.
 
 For a real check, run the sample against a small repository with no sensitive
-content and look for a plan that references both agents' findings. The exact
-model wording is not an assertion.
+content. Look for both declared names in `[subagents] started:` and a plan that
+references both agents' findings. The exact model wording is not an assertion.

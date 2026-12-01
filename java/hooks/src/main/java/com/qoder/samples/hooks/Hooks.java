@@ -21,6 +21,7 @@ import com.qoder.sdk.model.ModelSelection;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -42,6 +43,7 @@ public final class Hooks {
     }
 
     static JsonValue response(HookEvent event) {
+        if (event.cancellation().isCancelled()) return JsonObject.empty();
         String name = event.eventName();
         if ("SessionStart".equals(name)) {
             return specific(name, "additionalContext", "This application inspects repositories read-only.");
@@ -58,11 +60,12 @@ public final class Hooks {
                     && command != null && command.isString()
                     && Arrays.asList("git status --short", "git status --porcelain",
                             "git --no-pager status --short", "git --no-pager status --porcelain")
-                            .contains(command.asString().trim());
+                            .contains(command.asString());
             return JsonObject.builder().put("hookSpecificOutput", JsonObject.builder()
                     .put("hookEventName", JsonString.of(name))
                     .put("permissionDecision", JsonString.of(allowed ? "allow" : "deny"))
-                    .put("permissionDecisionReason", JsonString.of("Only read-only git status is permitted."))
+                    .put("permissionDecisionReason", JsonString.of(allowed
+                            ? "The command matches the read-only policy." : "Only read-only git status is permitted."))
                     .build()).build();
         }
         if ("PostToolUse".equals(name)) {
@@ -96,6 +99,7 @@ public final class Hooks {
                     .workingDirectory(Paths.get(args.length == 0 ? "." : args[0]).toAbsolutePath().normalize())
                     .modelSelection(ModelSelection.staticModel(ModelId.of("auto")))
                     .tools(Arrays.asList("Read", "Bash")).allowedTools(Arrays.asList("Read", "Bash"))
+                    .strictMcpConfig(true).settingSources(Collections.emptyList())
                     .hooks(hooks.registrations()).maxTurns(4).build(), prompt);
             for (String event : EVENTS) System.out.println(event + ": " + hooks.counts.get(event).get());
         } catch (Exception failure) {
@@ -113,7 +117,8 @@ public final class Hooks {
                 while (cursor.hasNext()) {
                     SdkMessage message = cursor.next();
                     if (message instanceof AssistantMessage) {
-                        System.out.println(((AssistantMessage) message).getText());
+                        String text = ((AssistantMessage) message).getText();
+                        if (!text.isEmpty()) System.out.println(text);
                     } else if (message instanceof ResultMessage) {
                         ResultOutcome outcome = ((ResultMessage) message).outcome();
                         if (outcome != ResultOutcome.SUCCESS) {

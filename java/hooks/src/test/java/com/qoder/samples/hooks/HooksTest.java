@@ -5,6 +5,7 @@ import com.qoder.sdk.hook.HookRegistration;
 import com.qoder.sdk.json.JsonObject;
 import com.qoder.sdk.json.JsonString;
 import com.qoder.sdk.json.JsonValue;
+import com.qoder.sdk.permission.CancellationToken;
 import org.junit.Test;
 
 import java.util.List;
@@ -32,6 +33,7 @@ public class HooksTest {
         assertEquals("deny", decision("git status --short && echo hello"));
         assertEquals("deny", decision("git status --short\ngit reset --hard"));
         assertEquals("deny", decision("git push"));
+        assertEquals("deny", decision("git status --short\n"));
     }
 
     @Test
@@ -50,6 +52,16 @@ public class HooksTest {
             assertTrue(output.get("additionalContext").isString());
         }
         assertEquals(JsonObject.empty(), response("Stop", "{}"));
+    }
+
+    @Test
+    public void cancelledHookReturnsNoOverride() {
+        CancellationToken cancelled = new CancellationToken() {
+            public boolean isCancelled() { return true; }
+            public void onCancel(Runnable listener) { listener.run(); }
+        };
+        HookEvent event = HookEvent.of("UserPromptSubmit", null, JsonObject.empty(), "request-1", null, cancelled);
+        assertEquals(JsonObject.empty(), Hooks.response(event));
     }
 
     @Test

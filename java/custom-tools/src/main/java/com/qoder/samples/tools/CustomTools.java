@@ -128,7 +128,8 @@ public final class CustomTools {
         return SessionOptions.builder()
                 .modelSelection(ModelSelection.staticModel(ModelId.of("auto")))
                 .mcpServers(Collections.singletonList(McpServerConfig.inProcess(SERVER_NAME, server)))
-                .tools(TOOL_NAMES)
+                .tools(Collections.emptyList()) // No built-in tools; MCP tools are configured separately.
+                .strictMcpConfig(true)
                 .allowedTools(TOOL_NAMES)
                 .maxTurns(4)
                 .build();
@@ -146,8 +147,8 @@ public final class CustomTools {
             while (cursor.hasNext()) {
                 SdkMessage message = cursor.next();
                 if (message instanceof AssistantMessage) {
-                    out.print(((AssistantMessage) message).getText());
-                    out.flush();
+                    String text = ((AssistantMessage) message).getText();
+                    if (!text.isEmpty()) out.println(text);
                 } else if (message instanceof ResultMessage) {
                     ResultOutcome outcome = ((ResultMessage) message).outcome();
                     if (outcome != ResultOutcome.SUCCESS) throw new SampleFailure("Query did not succeed: " + outcome);
@@ -158,7 +159,6 @@ public final class CustomTools {
             cursor.close();
         }
         if (!completed) throw new SampleFailure("The query ended without a success result.");
-        out.println();
     }
 
     static void run(String service, PrintStream out) {

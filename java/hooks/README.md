@@ -7,8 +7,8 @@ Observe lifecycle events, inject context, and gate Bash execution with a
 
 Use JDK 11 or later (17 recommended), Maven 3.6.3 or later, and
 `QODER_PERSONAL_ACCESS_TOKEN` from your environment. The standalone POM resolves
-`com.qoder.sdk:qoder-agent-sdk:0.2.4` from Maven Central and compiles for Java 8.
-Leave `QODERCLI_PATH` unset to use the SDK's verified, managed CLI 1.1.80.
+`com.qoder.sdk:qoder-agent-sdk:0.2.5` from Maven Central and compiles for Java 8.
+Leave `QODERCLI_PATH` unset to use the SDK's managed CLI 1.1.80.
 See [Java runtime notes](../README.md#runtime); CLI 1.1.81+ is incompatible
 with this SDK's separate-process mode.
 
@@ -45,8 +45,12 @@ Callbacks return JSON via `HookHandler`; event-specific fields belong inside
 `hookSpecificOutput`, including `hookEventName`. Bash policy uses
 `permissionDecision` and `permissionDecisionReason`. Missing or malformed
 Bash inputs are denied. Other tools are outside this hook's matcher.
+`HookEvent.cancellation()` lets the sample skip response work for an already
+cancelled callback. `requestId()` identifies a callback, and `toolUseId()` can
+correlate tool hooks with the triggering call when the CLI supplies the IDs.
 
-Only `Read` and `Bash` are visible and preapproved. The pre-tool hook further
+Only `Read` and `Bash` are visible and preapproved. The sample skips local
+settings sources and configured MCP servers. The pre-tool hook further
 restricts Bash to `git status --short` / `--porcelain`, optionally with
 `--no-pager`. This is a sample policy for trusted local Git/repository
 configuration, not an OS sandbox. The model is `auto`, with a four-turn limit.
@@ -65,6 +69,6 @@ Tests use JUnit 4 and the published SDK's public API. They require no token or
 CLI. This directory builds independently when copied out of the repository.
 
 Tests cover structured hook responses, context injection, Bash matching,
-command denial, malformed payloads, and neutral stop responses. A real run of
-the default prompt should report pre/post-tool events; use the second command
-to exercise the denial path.
+command denial, malformed payloads, cancellation, and neutral stop responses.
+A real run of the default prompt should report pre/post-tool events; use the
+second command to exercise the denial path.
